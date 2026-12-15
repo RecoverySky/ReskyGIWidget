@@ -1,0 +1,14 @@
+# Build outputs
+bin/
+obj/
+dist/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# Local tooling / temp
+.dotnet/
+.dotnethome/
+.tmp/

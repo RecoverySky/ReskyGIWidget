@@ -1,0 +1,119 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '发布版本号，例如 1.0.0（留空则读取 ReskyGIWidget.csproj 的 Version）'
+        required: false
+        type: string
+      prerelease:
+        description: '标记为预发布'
+        required: false
+        default: false
+        type: boolean
+      publish_release:
+        description: '打包完成后创建/更新 GitHub Release'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $eventName = '${{ github.event_name }}'
+          $inputVersion = '${{ inputs.version }}'
+          $inputPrerelease = '${{ inputs.prerelease }}'
+          if ($eventName -eq 'push') {
+            $tag = '${{ github.ref_name }}'
+            $version = $tag -replace '^v', ''
+            $prerelease = 'false'
+          } elseif ($inputVersion.Trim() -ne '') {
+            $version = $inputVersion.Trim() -replace '^v', ''
+            $tag = "v$version"
+            $prerelease = if ($inputPrerelease -eq 'true') { 'true' } else { 'false' }
+          } else {
+            [xml]$proj = Get-Content 'ReskyGIWidget.csproj' -Raw
+            $csprojVersion = @($proj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ }) | Select-Object -First 1
+            if (-not $csprojVersion) { $csprojVersion = '0.0.1' }
+            $version = [string]$csprojVersion
+            $tag = "v$version"
+            $prerelease = if ($inputPrerelease -eq 'true') { 'true' } else { 'false' }
+          }
+          if ($version -notmatch '^\d+(\.\d+){1,3}$') { throw "无效版本号: $version" }
+          $parts = @($version.Split('.') | ForEach-Object { [int]$_ })
+          while ($parts.Count -lt 4) { $parts += 0 }
+          $msixVersion = ($parts[0..3] -join '.')
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "msix_version=$msixVersion" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "prerelease=$prerelease" >> $env:GITHUB_OUTPUT
+          Write-Host "版本: $version；MSIX 版本: $msixVersion；标签: $tag；预发布: $prerelease"
+
+      - name: Build MSIX package
+        shell: pwsh
+        run: .\packaging\build-msix.ps1 -Version "${{ steps.ver.outputs.msix_version }}"
+
+      - name: Build portable package
+        shell: pwsh
+        run: .\packaging\build-portable.ps1 -Version "${{ steps.ver.outputs.version }}"
+
+      - name: Generate SHA256 checksums
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @()
+          $files += Get-ChildItem 'dist\msix\*.msix' -File
+          $files += Get-ChildItem 'dist\msix\*.cer' -File
+          $files += Get-ChildItem 'dist\portable\*.zip' -File
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path $file.FullName).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)"
+          }
+          $lines | Set-Content -Path 'dist\SHA256SUMS.txt' -Encoding ascii
+          Get-Content 'dist\SHA256SUMS.txt'
+
+      - name: Publish GitHub Release
+        if: ${{ github.event_name == 'push' || inputs.publish_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: ReskyGIWidget ${{ steps.ver.outputs.version }}
+          prerelease: ${{ steps.ver.outputs.prerelease == 'true' }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: |
+            dist/msix/*.msix
+            dist/msix/*.cer
+            dist/portable/*.zip
+            dist/SHA256SUMS.txt
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ReskyGIWidget-${{ steps.ver.outputs.version }}
+          path: |
+            dist/msix/*.msix
+            dist/msix/*.cer
+            dist/portable/*.zip
+            dist/SHA256SUMS.txt
