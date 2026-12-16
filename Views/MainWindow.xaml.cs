@@ -72,8 +72,7 @@ public partial class MainWindow : Window
     {
         _hwnd = new WindowInteropHelper(this).Handle;
         if (_hwnd == IntPtr.Zero) return;
-        NativeDesktop.AttachToDesktop(_hwnd);
-        _attachedLayer = true;
+        _attachedLayer = NativeDesktop.AttachToDesktop(_hwnd);
         RestoreWindowPosition();
     }
 
@@ -85,18 +84,37 @@ public partial class MainWindow : Window
 
     private void RestoreWindowPosition()
     {
-        if (_hwnd == IntPtr.Zero ||
-            App.Settings.WindowX == int.MinValue ||
-            App.Settings.WindowY == int.MinValue)
-            return;
-
+        if (_hwnd == IntPtr.Zero) return;
         double vx = SystemParameters.VirtualScreenLeft;
         double vy = SystemParameters.VirtualScreenTop;
         double vw = SystemParameters.VirtualScreenWidth;
         double vh = SystemParameters.VirtualScreenHeight;
-        double x = App.Settings.WindowX;
-        double y = App.Settings.WindowY;
-        if (x < vx - 40 || x > vx + vw - 80 || y < vy - 10 || y > vy + vh - 60) return;
+        double x, y;
+        bool useSaved = App.Settings.WindowX != int.MinValue &&
+                        App.Settings.WindowY != int.MinValue;
+        if (useSaved)
+        {
+            x = App.Settings.WindowX;
+            y = App.Settings.WindowY;
+            if (x < vx - 40 || x > vx + vw - 80 || y < vy - 10 || y > vy + vh - 60)
+            {
+                useSaved = false;
+            }
+        }
+        else
+        {
+            x = 0;
+            y = 0;
+        }
+        if (!useSaved)
+        {
+            var wa = SystemParameters.WorkArea;
+            double width = double.IsNaN(Width) ? 380 : Width;
+            x = wa.Right - width - 24;
+            y = wa.Top + 24;
+            if (x < vx) x = vx;
+            if (y < vy) y = vy;
+        }
 
         var dpi = VisualTreeHelper.GetDpi(this);
         NativeDesktop.MoveToScreen(

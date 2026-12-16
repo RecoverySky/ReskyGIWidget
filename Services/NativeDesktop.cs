@@ -105,20 +105,14 @@ internal static class NativeDesktop
         SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
-    public static void AttachToDesktop(IntPtr hwnd)
+    public static bool AttachToDesktop(IntPtr hwnd)
     {
-        if (hwnd == IntPtr.Zero) return;
-
-        long ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
-        ex |= WS_EX_TOOLWINDOW;
-        ex &= ~WS_EX_APPWINDOW;
-        SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex));
+        if (hwnd == IntPtr.Zero) return false;
 
         IntPtr defView = FindDesktopDefView();
         if (defView == IntPtr.Zero)
         {
-            SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            return;
+            return false;
         }
 
         IntPtr parent = defView;
@@ -126,25 +120,40 @@ internal static class NativeDesktop
         bool alreadyChild = GetParent(hwnd) == parent && (style & WS_CHILD) != 0;
         if (alreadyChild)
         {
-            SetWindowPos(hwnd, defView, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
         else
         {
+            long originalStyle = style;
+            long originalEx = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
             GetWindowRect(hwnd, out var rect);
             style = (style & ~WS_POPUP & ~WS_SYSMENU) | WS_CHILD;
             SetWindowLongPtr(hwnd, GWL_STYLE, new IntPtr(style));
             SetParent(hwnd, parent);
+            if (GetParent(hwnd) != parent)
+            {
+                // Reparenting into the desktop shell is blocked (for example when
+                // the process runs at a lower integrity level than Explorer).
+                // Restore the original styles so the window stays visible as a
+                // normal top-level window instead of becoming an orphaned child.
+                SetWindowLongPtr(hwnd, GWL_STYLE, new IntPtr(originalStyle));
+                SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(originalEx));
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+                return false;
+            }
 
             var pt = new POINT { X = rect.Left, Y = rect.Top };
             ScreenToClient(parent, ref pt);
-            SetWindowPos(hwnd, defView, pt.X, pt.Y, 0, 0,
+            SetWindowPos(hwnd, IntPtr.Zero, pt.X, pt.Y, 0, 0,
                 SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
 
-        ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+        long ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
         ex |= WS_EX_TOOLWINDOW;
         ex &= ~WS_EX_APPWINDOW;
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex));
+        return true;
     }
 
     public static void ApplyRoundedCorners(IntPtr hwnd)
