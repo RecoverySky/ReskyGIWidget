@@ -26,6 +26,7 @@ public partial class SettingsWindow : Window
         BuildRefreshOptions();
         BuildComponentChecks();
         StartupCheck.IsChecked = App.Settings.StartWithWindows;
+        DesktopLayerCheck.IsChecked = App.Settings.DesktopLayer;
         UpdateLoginUi();
         _loading = false;
 
@@ -312,6 +313,14 @@ public partial class SettingsWindow : Window
         App.Settings.StartWithWindows = StartupCheck.IsChecked == true;
         await StartupManager.ApplyAsync(App.Settings.StartWithWindows);
         App.SaveSettings();
+    }
+
+    private void DesktopLayerCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        App.Settings.DesktopLayer = DesktopLayerCheck.IsChecked == true;
+        App.SaveSettings();
+        FooterStatus.Text = "桌面层设置将在下次启动时生效";
     }
 
     private void Component_Changed(object sender, RoutedEventArgs e)

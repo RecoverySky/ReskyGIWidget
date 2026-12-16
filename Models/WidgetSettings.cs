@@ -12,6 +12,7 @@ public sealed class WidgetSettings
 
     public int RefreshMinutes { get; set; } = 30;
     public bool StartWithWindows { get; set; } = true;
+    public bool DesktopLayer { get; set; } = false;
     public List<string> HiddenComponents { get; set; } = new();
 
     public int WindowX { get; set; } = int.MinValue;

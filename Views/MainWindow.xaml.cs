@@ -72,7 +72,7 @@ public partial class MainWindow : Window
     {
         _hwnd = new WindowInteropHelper(this).Handle;
         if (_hwnd == IntPtr.Zero) return;
-        _attachedLayer = NativeDesktop.AttachToDesktop(_hwnd);
+        _attachedLayer = App.Settings.DesktopLayer && NativeDesktop.AttachToDesktop(_hwnd);
         RestoreWindowPosition();
     }
 
@@ -393,7 +393,7 @@ public partial class MainWindow : Window
         const int WM_NCHITTEST = 0x0084;
         const int HTTRANSPARENT = -1;
         const int HTCLIENT = 1;
-        if (msg == WM_NCHITTEST && _attachedLayer && _hwnd != IntPtr.Zero)
+        if (msg == WM_NCHITTEST && _hwnd != IntPtr.Zero)
         {
             // WS_EX_TRANSPARENT is not used for click-through: on Windows 11 a
             // WPF child window hosted under SHELLDLL_DefView stops repainting its

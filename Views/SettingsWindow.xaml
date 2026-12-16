@@ -93,6 +93,11 @@
                         Margin="0,14,0,0"
                         Checked="StartupCheck_Changed"
                         Unchecked="StartupCheck_Changed"/>
+              <CheckBox x:Name="DesktopLayerCheck"
+                        Content="贴桌面层（在普通窗口之下，重启后生效）"
+                        Margin="0,14,0,0"
+                        Checked="DesktopLayerCheck_Changed"
+                        Unchecked="DesktopLayerCheck_Changed"/>
             </StackPanel>
           </Border>
         </StackPanel>

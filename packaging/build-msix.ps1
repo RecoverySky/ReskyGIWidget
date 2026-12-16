@@ -44,7 +44,7 @@ function Resolve-Dotnet {
 function Get-ProjectVersion {
     [xml]$project = Get-Content $csproj -Raw
     $value = @($project.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ }) | Select-Object -First 1
-    if (-not $value) { $value = '1.0.2' }
+    if (-not $value) { $value = '1.0.3' }
     return [string]$value
 }
 
