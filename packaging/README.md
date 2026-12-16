@@ -19,12 +19,12 @@ powershell -ExecutionPolicy Bypass -File .\packaging\build-msix.ps1
 
 默认产物：
 
-- `dist\msix\ReskyGIWidget_1.0.0.0_x64.msix`
+- `dist\msix\ReskyGIWidget_1.0.1.0_x64.msix`
 - `dist\msix\ReskyGIWidget.cer`（自签名证书公钥）
 
 可用参数：
 
-- `-Version 1.0.0.0` 指定四段版本号（默认取 csproj 的 `Version` 补 `.0`）
+- `-Version 1.0.1.0` 指定四段版本号（默认取 csproj 的 `Version` 补 `.0`）
 - `-Publisher "CN=你的发布者"` 修改清单发布者（必须与签名证书 Subject 一致）
 - `-PfxPath certificate.pfx -PfxPassword 密码` 用正式代码签名证书签名
 - `-FrameworkDependent` 不内嵌 .NET 运行时（需要目标机器安装 .NET 8 Desktop Runtime）
@@ -37,7 +37,7 @@ powershell -ExecutionPolicy Bypass -File .\packaging\build-msix.ps1
 ## 安装 / 更新 / 卸载 MSIX
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\packaging\install-msix.ps1 -MsixPath .\dist\msix\ReskyGIWidget_1.0.0.0_x64.msix -Run
+powershell -ExecutionPolicy Bypass -File .\packaging\install-msix.ps1 -MsixPath .\dist\msix\ReskyGIWidget_1.0.1.0_x64.msix -Run
 ```
 
 脚本会自动把同目录下的 `ReskyGIWidget.cer` 导入 `LocalMachine\TrustedPeople`：管理员运行直接导入；普通用户运行会弹出 UAC 请求提权导入（Windows 校验 MSIX 签名要求证书在机器级受信任存储中，当前用户存储不够）。随后执行 `Add-AppxPackage`。`-Run` 会在安装完成后从“开始”菜单的应用入口启动。
@@ -75,6 +75,6 @@ powershell -ExecutionPolicy Bypass -File .\packaging\build-portable.ps1
 
 仓库内置 `.github/workflows/release.yml`：
 
-- 推送 `v*` 标签（如 `v1.0.0`）时自动构建 MSIX 与绿色版，并创建/更新同标签的 GitHub Release，上传 `.msix`、`.cer`、绿色版 `.zip` 与 `SHA256SUMS.txt`；同时把产物上传为 workflow artifact。
+- 推送 `v*` 标签（如 `v1.0.1`）时自动构建 MSIX 与绿色版，并创建/更新同标签的 GitHub Release，上传 `.msix`、`.cer`、绿色版 `.zip` 与 `SHA256SUMS.txt`；同时把产物上传为 workflow artifact。
 - 也可以在 Actions 页面手动运行 `Build and Release` 工作流，可指定版本号（留空则读取 csproj 的 `Version`）、是否预发布、是否创建 Release。
 - 发布默认使用自签名证书，证书公钥 `ReskyGIWidget.cer` 一并作为 Release 附件；用户下载后运行 `install-msix.ps1` 信任证书即可安装。如需正式签名证书，可在工作流中扩展 secrets 传入 `-PfxPath`。

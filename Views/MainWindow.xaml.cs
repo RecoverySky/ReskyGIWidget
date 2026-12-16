@@ -205,12 +205,18 @@ public partial class MainWindow : Window
 
     private void OnTick()
     {
-        _vm.UpdateCountdowns(DateTimeOffset.UtcNow);
+        var now = DateTimeOffset.UtcNow;
+        _vm.UpdateCountdowns(now);
+        bool transformerDue = _vm.ConsumeTransformerRefreshRequest();
+        if (transformerDue && !_refreshing && App.Settings.HasCookie && App.Settings.HasRole)
+        {
+            _ = RefreshAsync(manual: false);
+        }
         if (_refreshing) return;
         if (!App.Settings.HasCookie || !App.Settings.HasRole) return;
         if (App.Settings.RefreshMinutes <= 0) return;
         var interval = TimeSpan.FromMinutes(App.Settings.RefreshMinutes);
-        if (DateTimeOffset.UtcNow - _lastAttempt >= interval)
+        if (now - _lastAttempt >= interval)
         {
             _ = RefreshAsync(manual: false);
         }

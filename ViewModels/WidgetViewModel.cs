@@ -56,8 +56,22 @@ public sealed class ExpeditionItem : INotifyPropertyChanged
 
 public sealed class WidgetViewModel : INotifyPropertyChanged
 {
+    private enum TransformerStage
+    {
+        Static,
+        Hourly,
+        HalfHourly,
+        Minute,
+    }
+
     private DailyNote? _note;
     private DateTimeOffset _baseTime;
+    private TransformerStage _transformerStage = TransformerStage.Static;
+    private DateTimeOffset _transformerStageStart;
+    private long _transformerStageBaseMinutes;
+    private int _transformerHalfHourQueries;
+    private bool _transformerZeroQueried;
+    private bool _transformerRefreshRequested;
 
     private string _accountText = "未登录";
     private string _statusText = "";
@@ -93,6 +107,7 @@ public sealed class WidgetViewModel : INotifyPropertyChanged
     public void SetEmpty()
     {
         _note = null;
+        ResetTransformerMechanism(null, DateTimeOffset.UtcNow);
         Expeditions.Clear();
         ResinText = "—";
         ResinProgress = 0;
@@ -110,6 +125,7 @@ public sealed class WidgetViewModel : INotifyPropertyChanged
     {
         _note = note;
         _baseTime = DateTimeOffset.UtcNow;
+        ResetTransformerMechanism(note.Transformer, _baseTime);
 
         Expeditions.Clear();
         if (note.Expeditions is not null)
@@ -166,21 +182,116 @@ public sealed class WidgetViewModel : INotifyPropertyChanged
             }
         }
 
-        TransformerText = FormatTransformer(_note.Transformer, elapsed);
+        TransformerText = UpdateTransformer(_note.Transformer, now);
     }
 
-    private static string FormatTransformer(TransformerInfo? transformer, TimeSpan elapsed)
+    public bool ConsumeTransformerRefreshRequest()
+    {
+        if (!_transformerRefreshRequested) return false;
+        _transformerRefreshRequested = false;
+        return true;
+    }
+
+    private string UpdateTransformer(TransformerInfo? transformer, DateTimeOffset now)
     {
         if (transformer is null) return "—";
-        var recovery = transformer.RecoveryTime;
         if (!transformer.Obtained) return "未获得";
+        var recovery = transformer.RecoveryTime;
         if (recovery is null) return "—";
         if (recovery.Reached) return "已就绪";
 
-        long totalMinutes = (long)recovery.Day * 1440 + recovery.Hour * 60 + recovery.Minute;
-        totalMinutes -= (long)Math.Floor(elapsed.TotalMinutes);
-        if (totalMinutes <= 0) return "已就绪";
+        switch (_transformerStage)
+        {
+            case TransformerStage.Hourly:
+            {
+                double elapsedHours = (now - _transformerStageStart).TotalHours;
+                long hours = elapsedHours <= 0 ? 0 : (long)Math.Floor(elapsedHours);
+                long current = _transformerStageBaseMinutes - hours * 60;
+                if (current < 120)
+                {
+                    var transitionTime = _transformerStageStart.AddHours(hours);
+                    EnterTransformerStage(current, transitionTime);
+                    return UpdateTransformer(transformer, now);
+                }
+                return FormatMinutes(current);
+            }
+            case TransformerStage.HalfHourly:
+            {
+                if (_transformerHalfHourQueries < 2)
+                {
+                    double elapsedMinutes = (now - _transformerStageStart).TotalMinutes;
+                    long dueMinutes = (_transformerHalfHourQueries + 1) * 30L;
+                    if (elapsedMinutes >= dueMinutes)
+                    {
+                        _transformerHalfHourQueries++;
+                        _transformerRefreshRequested = true;
+                    }
+                }
+                return FormatMinutes(_transformerStageBaseMinutes);
+            }
+            case TransformerStage.Minute:
+            {
+                double elapsedMinutes = (now - _transformerStageStart).TotalMinutes;
+                long minutes = elapsedMinutes <= 0 ? 0 : (long)Math.Floor(elapsedMinutes);
+                long remain = _transformerStageBaseMinutes - minutes;
+                if (remain <= 0)
+                {
+                    if (!_transformerZeroQueried)
+                    {
+                        _transformerZeroQueried = true;
+                        _transformerRefreshRequested = true;
+                    }
+                    return "0分钟";
+                }
+                return FormatMinutes(remain);
+            }
+            default:
+                return FormatMinutes(_transformerStageBaseMinutes);
+        }
+    }
 
+    private void ResetTransformerMechanism(TransformerInfo? transformer, DateTimeOffset now)
+    {
+        _transformerRefreshRequested = false;
+        _transformerHalfHourQueries = 0;
+        _transformerZeroQueried = false;
+
+        if (transformer is null || !transformer.Obtained || transformer.RecoveryTime is null ||
+            transformer.RecoveryTime.Reached)
+        {
+            _transformerStage = TransformerStage.Static;
+            _transformerStageStart = now;
+            _transformerStageBaseMinutes = 0;
+            return;
+        }
+
+        long initialMinutes = TotalMinutes(transformer.RecoveryTime);
+        EnterTransformerStage(initialMinutes, now);
+    }
+
+    private void EnterTransformerStage(long baseMinutes, DateTimeOffset start)
+    {
+        _transformerStageBaseMinutes = Math.Max(0, baseMinutes);
+        _transformerStageStart = start;
+        _transformerHalfHourQueries = 0;
+        _transformerZeroQueried = false;
+
+        if (_transformerStageBaseMinutes >= 1440)
+            _transformerStage = TransformerStage.Static;
+        else if (_transformerStageBaseMinutes >= 120)
+            _transformerStage = TransformerStage.Hourly;
+        else if (_transformerStageBaseMinutes >= 60)
+            _transformerStage = TransformerStage.HalfHourly;
+        else
+            _transformerStage = TransformerStage.Minute;
+    }
+
+    private static long TotalMinutes(RecoveryTimeInfo recovery)
+        => (long)recovery.Day * 1440 + recovery.Hour * 60 + recovery.Minute;
+
+    private static string FormatMinutes(long totalMinutes)
+    {
+        if (totalMinutes < 0) totalMinutes = 0;
         long days = totalMinutes / 1440;
         long hours = (totalMinutes % 1440) / 60;
         long minutes = totalMinutes % 60;
@@ -188,7 +299,7 @@ public sealed class WidgetViewModel : INotifyPropertyChanged
         if (days > 0) parts.Add($"{days}天");
         if (hours > 0) parts.Add($"{hours}小时");
         if (minutes > 0) parts.Add($"{minutes}分钟");
-        return parts.Count > 0 ? string.Join("", parts) : "已就绪";
+        return parts.Count > 0 ? string.Join("", parts) : "0分钟";
     }
 
     private static long ParseSeconds(string? value)
