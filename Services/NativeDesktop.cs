@@ -46,6 +46,15 @@ internal static class NativeDesktop
     private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr childAfter, string? className, string? windowName);
+
+    /// <summary>桌面窗口（Progman）。把挂件设为其 owned window 后，
+    /// “显示桌面”抬高 Progman 时挂件会保持在其上方，而普通窗口仍在挂件之上。</summary>
+    public static IntPtr GetDesktopOwner()
+    {
+        return FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Progman", null);
+    }
 
     public static RECT GetMonitorWorkArea(IntPtr hwnd)
     {

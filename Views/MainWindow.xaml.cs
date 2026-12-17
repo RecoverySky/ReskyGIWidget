@@ -68,7 +68,12 @@ public partial class MainWindow : Window
         // 分层窗口绘制，因此显示效果就是“图标之下、普通窗口之下”。
         _attachedLayer = App.Settings.DesktopLayer;
         if (_attachedLayer)
+        {
+            var owner = NativeDesktop.GetDesktopOwner();
+            if (owner != IntPtr.Zero)
+                new WindowInteropHelper(this).Owner = owner;
             NativeDesktop.KeepAtBottom(_hwnd);
+        }
         RestoreWindowPosition();
     }
 
