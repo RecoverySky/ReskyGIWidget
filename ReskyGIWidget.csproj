@@ -10,7 +10,7 @@
     <RootNamespace>ReskyGIWidget</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <LangVersion>latest</LangVersion>
-    <Version>1.0.5</Version>
+    <Version>1.0.6</Version>
     <Product>ReskyGIWidget</Product>
     <AssemblyTitle>原神桌面便笺</AssemblyTitle>
   </PropertyGroup>

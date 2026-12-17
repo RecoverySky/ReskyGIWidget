@@ -159,9 +159,33 @@ public sealed class WidgetViewModel : INotifyPropertyChanged
 
         long resinRemain = Math.Max(0, (long)Math.Ceiling(ParseSeconds(_note.ResinRecoveryTime) - elapsed.TotalSeconds));
         ResinRecoveryText = resinRemain > 0 ? "回满还需 " + FormatHms(resinRemain) : "树脂已回满";
+        if (_note.MaxResin > 0)
+        {
+            // 树脂每 8 分钟（480 秒）恢复 1 个：剩余时间每少 480 秒，数量 +1。
+            int resin = _note.MaxResin;
+            if (resinRemain > 0)
+            {
+                long unitsLeft = (resinRemain + 479) / 480;
+                resin = (int)Math.Clamp(_note.MaxResin - unitsLeft, 0, _note.MaxResin);
+            }
+            ResinText = $"{resin}/{_note.MaxResin}";
+            ResinProgress = Math.Clamp(resin * 100.0 / _note.MaxResin, 0, 100);
+        }
 
         long homeRemain = Math.Max(0, (long)Math.Ceiling(ParseSeconds(_note.HomeCoinRecoveryTime) - elapsed.TotalSeconds));
         HomeRecoveryText = homeRemain > 0 ? "回满还需 " + FormatHms(homeRemain) : "洞天宝钱已满";
+        if (_note.MaxHomeCoin > 0)
+        {
+            // 洞天宝钱每 1 小时恢复 30 个：剩余时间每少 3600 秒，数量 +30，始终保持 30 的倍数。
+            int alignedMax = _note.MaxHomeCoin - _note.MaxHomeCoin % 30;
+            int home = alignedMax;
+            if (homeRemain > 0)
+            {
+                long unitsLeft = (homeRemain + 3599) / 3600;
+                home = (int)Math.Clamp(alignedMax - unitsLeft * 30, 0, alignedMax);
+            }
+            HomeText = $"{home}/{_note.MaxHomeCoin}";
+        }
 
         var expeditions = _note.Expeditions ?? new List<Expedition>();
         for (int i = 0; i < Expeditions.Count && i < expeditions.Count; i++)

@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$Configuration = 'Release',
     [string]$Version = '',
@@ -44,7 +44,7 @@ function Resolve-Dotnet {
 function Get-ProjectVersion {
     [xml]$project = Get-Content $csproj -Raw
     $value = @($project.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ }) | Select-Object -First 1
-    if (-not $value) { $value = '1.0.5' }
+    if (-not $value) { $value = '1.0.6' }
     return [string]$value
 }
 
