@@ -35,10 +35,6 @@ public partial class MainWindow : Window
             _hwnd = new WindowInteropHelper(this).Handle;
             HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
         };
-        SizeChanged += (_, _) =>
-        {
-            // 窗口使用 WPF 逐像素透明（AllowsTransparency=True），无需 SetWindowRgn。
-        };
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
     }
@@ -48,13 +44,7 @@ public partial class MainWindow : Window
         RestoreWindowPosition();
         ApplySettings();
         _tickTimer.Start();
-        var attachTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
-        attachTimer.Tick += (_, _) =>
-        {
-            attachTimer.Stop();
-            AttachToDesktopLayer();
-        };
-        attachTimer.Start();
+        AttachToDesktopLayer();
 
         if (App.Settings.HasCookie && App.Settings.HasRole)
         {
@@ -72,7 +62,13 @@ public partial class MainWindow : Window
     {
         _hwnd = new WindowInteropHelper(this).Handle;
         if (_hwnd == IntPtr.Zero) return;
-        _attachedLayer = App.Settings.DesktopLayer && NativeDesktop.AttachToDesktop(_hwnd);
+        // 贴桌面层模式不把窗口 SetParent 到 SHELLDLL_DefView（WPF 窗口作为
+        // 跨进程子窗口不会渲染），而是保持顶层逐像素透明窗口，并把窗口放到
+        // 顶层 Z 序的最底部：普通窗口都在它上面，桌面图标由 Progman 的透明
+        // 分层窗口绘制，因此显示效果就是“图标之下、普通窗口之下”。
+        _attachedLayer = App.Settings.DesktopLayer;
+        if (_attachedLayer)
+            NativeDesktop.KeepAtBottom(_hwnd);
         RestoreWindowPosition();
     }
 
@@ -224,6 +220,8 @@ public partial class MainWindow : Window
     private void OnTick()
     {
         var now = DateTimeOffset.UtcNow;
+        if (_attachedLayer && _hwnd != IntPtr.Zero)
+            NativeDesktop.KeepAtBottom(_hwnd);
         _vm.UpdateCountdowns(now);
         bool transformerDue = _vm.ConsumeTransformerRefreshRequest();
         if (transformerDue && !_refreshing && App.Settings.HasCookie && App.Settings.HasRole)
@@ -391,16 +389,29 @@ public partial class MainWindow : Window
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         const int WM_NCHITTEST = 0x0084;
+        const int WM_MOUSEACTIVATE = 0x0021;
+        const int WM_WINDOWPOSCHANGING = 0x0046;
         const int HTTRANSPARENT = -1;
         const int HTCLIENT = 1;
+        const int MA_NOACTIVATE = 3;
+        const uint SWP_NOZORDER = 0x0004;
+        if (msg == WM_MOUSEACTIVATE && _attachedLayer)
+        {
+            handled = true;
+            return new IntPtr(MA_NOACTIVATE);
+        }
+        if (msg == WM_WINDOWPOSCHANGING && _attachedLayer && lParam != IntPtr.Zero)
+        {
+            var pos = System.Runtime.InteropServices.Marshal.PtrToStructure<WINDOWPOS>(lParam);
+            if ((pos.flags & SWP_NOZORDER) == 0)
+            {
+                pos.hwndInsertAfter = new IntPtr(1); // HWND_BOTTOM
+                System.Runtime.InteropServices.Marshal.StructureToPtr(pos, lParam, false);
+            }
+        }
         if (msg == WM_NCHITTEST && _hwnd != IntPtr.Zero)
         {
-            // WS_EX_TRANSPARENT is not used for click-through: on Windows 11 a
-            // WPF child window hosted under SHELLDLL_DefView stops repainting its
-            // background while that style is set (only updated text remains
-            // visible). Ask the hit-test to pass the click to the desktop icons
-            // underneath instead, whenever the cursor is not over the title bar
-            // or one of the buttons.
+            // 非交互区域返回 HTTRANSPARENT，让点击穿透到下面的桌面图标。
             long lp = lParam.ToInt64();
             int sx = (short)(lp & 0xFFFF);
             int sy = (short)((lp >> 16) & 0xFFFF);
@@ -409,6 +420,18 @@ public partial class MainWindow : Window
             return new IntPtr(interactive ? HTCLIENT : HTTRANSPARENT);
         }
         return IntPtr.Zero;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct WINDOWPOS
+    {
+        public IntPtr hwnd;
+        public IntPtr hwndInsertAfter;
+        public int x;
+        public int y;
+        public int cx;
+        public int cy;
+        public uint flags;
     }
 
     private bool IsScreenPointInteractive(int screenX, int screenY)
